@@ -1,0 +1,5 @@
+@import "tailwindcss" source("..");
+
+@theme {
+  --font-sans: system-ui, "Malgun Gothic", sans-serif;
+}

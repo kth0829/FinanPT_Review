@@ -1,0 +1,348 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function owner(uid) {
+      return request.auth != null && request.auth.uid == uid;
+    }
+    function validDay(value) {
+      let parts = value.split('-');
+      let day = timestamp.date(int(parts[0]), int(parts[1]), int(parts[2]));
+      return value.matches('[0-9]{4}-[0-9]{2}-[0-9]{2}') && day.day() == int(parts[2]) && day.month() == int(parts[1]);
+    }
+    function assetDecimal(value) {
+      return value is string && value.matches('[+-]?(0|[1-9][0-9]{0,23})([.][0-9]{1,18})?');
+    }
+    function assetLabel(value) {
+      return value is string && value.size() > 0 && value.size() <= 100 && !value.matches('.*(@|[0-9][0-9 -]{8,}[0-9]).*');
+    }
+    function validAssetInfo(b) {
+      let a = b.assetInfo;
+      return a is map && a.keys().hasOnly(['kind','group','market','code','currency','openedOn','maturesOn','interestRate'])
+        && ((b.scope == 'account' && a.kind in ['balance','total']) || (b.scope == 'holding' && a.kind in ['holding','cash']))
+        && (!('group' in a) || assetLabel(a.group)) && (!('market' in a) || assetLabel(a.market))
+        && (!('code' in a) || a.code.matches('[a-zA-Z0-9_.-]{1,24}'))
+        && (!('currency' in a) || a.currency.matches('[A-Z]{3}'))
+        && (!('openedOn' in a) || validDay(a.openedOn))
+        && (!('maturesOn' in a) || validDay(a.maturesOn))
+        && (!('interestRate' in a) || assetDecimal(a.interestRate));
+    }
+    function validFigures(f) {
+      return f is map && f.keys().hasOnly(['profit','returnPct','purchase','quantity','foreignAmount'])
+        && (!('profit' in f) || (f.profit is int && f.profit >= -9007199254740991 && f.profit <= 9007199254740991))
+        && (!('purchase' in f) || (f.purchase is int && f.purchase >= 0 && f.purchase <= 9007199254740991))
+        && (!('quantity' in f) || (assetDecimal(f.quantity) && !f.quantity.matches('[+-].*')))
+        && (!('foreignAmount' in f) || (assetDecimal(f.foreignAmount) && !f.foreignAmount.matches('[+-].*')))
+        && (!('returnPct' in f) || assetDecimal(f.returnPct));
+    }
+    function validDebtInfo(b) {
+      let d = b.debtInfo;
+      return b.scope == 'debt' && d is map
+        && d.keys().hasOnly(['originalAmount','monthlyPayment','interestRate','repayment','openedOn','maturesOn'])
+        && (!('originalAmount' in d) || (d.originalAmount is int && d.originalAmount >= 0 && d.originalAmount <= 9007199254740991))
+        && (!('monthlyPayment' in d) || (d.monthlyPayment is int && d.monthlyPayment >= 0 && d.monthlyPayment <= 9007199254740991))
+        && (!('interestRate' in d) || (assetDecimal(d.interestRate) && !d.interestRate.matches('[+-].*')))
+        && (!('repayment' in d) || assetLabel(d.repayment))
+        && (!('openedOn' in d) || validDay(d.openedOn))
+        && (!('maturesOn' in d) || validDay(d.maturesOn))
+        && (!('openedOn' in d && 'maturesOn' in d) || d.openedOn <= d.maturesOn);
+    }
+    function validBalance(uid, id) {
+      let b = request.resource.data;
+      return b.keys().hasOnly(['name','scope','category','amount','asOf','institution','accountName','memo','parentId','createdAt','updatedAt','source','status','assetInfo','debtInfo'])
+        && (!('debtInfo' in b) || validDebtInfo(b))
+        && (!('assetInfo' in b) || validAssetInfo(b))
+        && b.name is string && b.name.size() <= 100 && b.name.matches('.*\\S.*')
+        && b.amount is int && b.amount >= 0 && b.amount <= 9007199254740991
+        && b.asOf is string && validDay(b.asOf)
+        && b.institution is string && b.institution.size() <= 100
+        && b.accountName is string && b.accountName.size() <= 100
+        && b.memo is string && b.memo.size() <= 500
+        && b.source == 'manual' && b.status == 'confirmed' && b.updatedAt == request.time
+        && ((b.scope == 'debt' && b.category in ['대출','기타 채무'])
+          || (b.scope in ['account','holding'] && b.category in ['현금','예금','적금','주식','ETF','펀드','연금','기타']))
+        && (b.parentId == '' || (b.scope == 'holding' && b.parentId != id && b.parentId.matches('[A-Za-z0-9]{20}')
+          && getAfter(/databases/$(database)/documents/users/$(uid)/balances/$(b.parentId)).data.scope == 'account'));
+    }
+    match /users/{uid} {
+      match /scenarios/{id} {
+        function isPreset(p) { return p in ['보수적','기준','낙관적']; }
+        function amount(x) { return x is int && x >= 0 && x <= 9007199254740991; }
+        function rate(x) { return x is int && x >= -10000 && x <= 10000; }
+        function header(h) {
+          return h.keys().hasOnly(['preset','recordType','schemaVersion','startOn','endYear','source','manualAssets','manualDebt',
+            'cash','investment','locked','cashRate','investmentRate','lockedRate','monthlyCash','monthlyInvestment','includesBonus',
+            'itemCount','createdAt','previousUpdatedAt','updatedAt','shortagePolicy'])
+            && isPreset(id) && h.preset == id && h.recordType == 'header'
+            && ((h.schemaVersion == 1 && !('shortagePolicy' in h)) || (h.schemaVersion == 2 && h.shortagePolicy in ['partial','defer']))
+            && h.startOn is string && validDay(h.startOn) && int(h.startOn.split('-')[0]) >= 1000
+            && h.endYear is int && h.endYear <= 9999 && h.endYear <= int(h.startOn.split('-')[0]) + 60 && h.startOn < string(h.endYear)+'-12-31'
+            && h.endYear >= int(h.startOn.split('-')[0])
+            && amount(h.cash) && amount(h.investment) && amount(h.locked) && amount(h.monthlyCash) && amount(h.monthlyInvestment)
+            && ((h.source == 'ledger' && h.manualAssets == null && h.manualDebt == null) ||
+              (h.source == 'manual' && amount(h.manualAssets) && h.cash+h.investment+h.locked <= h.manualAssets && (h.manualDebt == null || amount(h.manualDebt))))
+            && rate(h.cashRate) && rate(h.investmentRate) && rate(h.lockedRate) && h.includesBonus is bool
+            && h.itemCount is int && h.itemCount >= 0 && h.itemCount <= 100 && h.updatedAt == request.time;
+        }
+        function parent(p) { return getAfter(/databases/$(database)/documents/users/$(uid)/scenarios/$(p)).data; }
+        function validItem(d) {
+          let h = parent(d.preset);
+          let i = d.item;
+          return d.keys().hasOnly(['recordType','preset','index','updatedAt','item']) && isPreset(d.preset)
+            && d.recordType == 'item' && d.index is int && d.index >= 0 && d.index < h.itemCount && id == d.preset+'_'+string(d.index)
+            && h.updatedAt == request.time && d.updatedAt == request.time && i is map
+            && ((i.keys().hasOnly(['kind','pool','goalId','treatment']) && i.kind == 'goal' && i.goalId.matches('[A-Za-z0-9]{20}')
+              && ((i.treatment == 'expense' && i.pool in ['cash','liquid']) || (i.treatment == 'assetTarget' && i.pool in ['cash','liquid','total'])))
+              || (i.keys().hasOnly(['kind','pool','day','amount']) && i.kind in ['saving','bonus','extra','withdraw'] && i.pool in ['cash','investment']
+              && amount(i.amount) && validDay(i.day) && i.day > h.startOn && i.day <= string(h.endYear)+'-12-31'));
+        }
+        allow read: if owner(uid);
+        allow create: if owner(uid) && ((isPreset(id) && header(request.resource.data) && request.resource.data.createdAt == request.time
+          && request.resource.data.previousUpdatedAt == null) || (!isPreset(id) && validItem(request.resource.data)));
+        allow update: if owner(uid) && ((isPreset(id) && header(request.resource.data) && request.resource.data.schemaVersion >= resource.data.schemaVersion && request.resource.data.createdAt == resource.data.createdAt
+          && request.resource.data.previousUpdatedAt == resource.data.updatedAt) || (!isPreset(id) && validItem(request.resource.data)));
+        allow delete: if owner(uid) && !isPreset(id) && parent(resource.data.preset).updatedAt == request.time
+          && resource.data.index >= parent(resource.data.preset).itemCount;
+      }
+      match /goals/{goalId} {
+        function validGoal() {
+          let g = request.resource.data;
+          return g.keys().hasOnly(['type','name','amount','targetOn','treatment','priority','status','memo',
+            'source','createdAt','updatedAt','previousUpdatedAt','archived','archivedAt'])
+            && g.source == 'manual' && g.updatedAt == request.time
+            && g.name is string && g.name.size() <= 100 && g.name.matches('.*\\S.*')
+            && g.memo is string && g.memo.size() <= 500
+            && (g.amount == null || (g.amount is int && g.amount > 0 && g.amount <= 9007199254740991))
+            && (g.targetOn == null || (g.targetOn is string && validDay(g.targetOn)))
+            && g.priority in ['높음','보통','낮음']
+            && (g.status == '미확인' || (g.status == '확인' && g.amount != null && g.targetOn != null))
+            && g.treatment in ['expense','assetTarget']
+            && (g.type == '기타 재무 목표' || (g.type == '목표 금융자산' && g.treatment == 'assetTarget')
+              || (g.type in ['결혼 자금','주택 구입 자금'] && g.treatment == 'expense'));
+        }
+        allow read: if owner(uid);
+        allow create: if owner(uid) && validGoal() && request.resource.data.createdAt == request.time
+          && request.resource.data.previousUpdatedAt == null && request.resource.data.archived == false && request.resource.data.archivedAt == null;
+        allow update: if owner(uid) && validGoal() && !resource.data.archived
+          && request.resource.data.createdAt == resource.data.createdAt && request.resource.data.previousUpdatedAt == resource.data.updatedAt
+          && ((request.resource.data.archived == false && request.resource.data.archivedAt == null)
+            || (request.resource.data.archived == true && request.resource.data.archivedAt == request.time
+              && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['archived','archivedAt','updatedAt','previousUpdatedAt'])));
+      }
+      match /bonuses/{award} {
+        function money(n) { return n == null || (n is int && n >= 0 && n <= 9007199254740991); }
+        function year(n) { return n is int && n >= 1000 && n <= 9999; }
+        function day(d) { return d == null || (d is string && validDay(d)); }
+        function form(f) { return f in ['현금','주식','이연 현금','이연 주식','DC','기타','미확인']; }
+        function validAward() {
+          let b = request.resource.data;
+          return b.keys().hasOnly(['kind','performanceYear','taxYear','form','status','plannedOn','estimated','confirmed','memo','paymentIds','schemaVersion','source','createdAt','updatedAt'])
+            && b.schemaVersion == 1 && b.source == 'manual' && b.updatedAt == request.time
+            && b.kind in ['PS','PI','기타'] && form(b.form) && year(b.performanceYear) && (b.taxYear == null || year(b.taxYear))
+            && b.status in ['예상','확정','부분 지급','지급 완료','취소'] && day(b.plannedOn) && money(b.estimated) && money(b.confirmed)
+            && b.memo is string && b.memo.size() <= 500 && b.paymentIds is list && b.paymentIds.size() <= 100
+            && b.paymentIds.toSet().size() == b.paymentIds.size();
+        }
+        allow read, delete: if owner(uid);
+        allow create: if owner(uid) && validAward() && request.resource.data.createdAt == request.time;
+        allow update: if owner(uid) && validAward() && request.resource.data.createdAt == resource.data.createdAt;
+        match /payments/{id} {
+          function parent() { return /databases/$(database)/documents/users/$(uid)/bonuses/$(award); }
+          function validPayment() {
+            let p = request.resource.data;
+            let h = getAfter(parent()).data;
+            return p.keys().hasOnly(['id','form','state','plannedOn','paidOn','planned','gross','net','withholding','deductions','deductionNote','ratioBps','security','quantity','receiptValue','dcContribution','incomeId','source','updatedAt','createdAt'])
+              && p.id == id && id in h.paymentIds && h.updatedAt == request.time
+              && p.source == 'manual' && p.updatedAt == request.time && form(p.form)
+              && p.state in ['예정','지급','취소'] && day(p.plannedOn) && day(p.paidOn) && (p.state == '지급') == (p.paidOn != null)
+              && (p.state != '지급' || h.status in ['부분 지급','지급 완료'])
+              && (p.state != '예정' || h.status != '지급 완료')
+              && (!('dcContribution' in p) || p.dcContribution == null || (p.form == 'DC' && p.state == '지급' && money(p.dcContribution)))
+              && (p.form != 'DC' || (p.net == null && p.incomeId == ''))
+              && money(p.planned) && money(p.gross) && money(p.net) && money(p.withholding) && money(p.deductions) && money(p.receiptValue)
+              && (p.ratioBps == null || (p.ratioBps is int && p.ratioBps >= 0 && p.ratioBps <= 10000))
+              && p.security is string && p.security.size() <= 100 && p.quantity.matches('([0-9]{1,16}([.][0-9]{1,8})?)?')
+              && (p.form in ['주식','이연 주식'] || (p.security == '' && p.quantity == '' && p.receiptValue == null))
+              && p.deductionNote is string && p.deductionNote.size() <= 300
+              && (p.state == '지급' || (p.gross == null && p.net == null && p.withholding == null && p.deductions == null
+                && p.receiptValue == null && p.incomeId == '' && p.deductionNote == ''))
+              && (p.incomeId == '' || (p.incomeId.matches('[A-Za-z0-9]{20}') && ((request.method == 'update' && resource.data.incomeId == p.incomeId)
+                || get(/databases/$(database)/documents/users/$(uid)/transactions/$(p.incomeId)).data.kind == 'income')));
+          }
+          allow read: if owner(uid);
+          allow create: if owner(uid) && validPayment() && request.resource.data.createdAt == request.time;
+          allow update: if owner(uid) && validPayment() && request.resource.data.createdAt == resource.data.createdAt;
+          allow delete: if owner(uid) && (!existsAfter(parent()) || !(id in getAfter(parent()).data.paymentIds));
+        }
+      }
+      match /payslips/{id} {
+        function header(slipId) {
+          return /databases/$(database)/documents/users/$(uid)/payslips/$(slipId);
+        }
+        function validLine() {
+          let l = request.resource.data;
+          let h = getAfter(header(l.payslipId)).data;
+          return l.keys().hasOnly(['recordType','payslipId','index','group','label','amount'])
+            && l.recordType == 'line' && l.payslipId.matches('[A-Za-z0-9]{20}')
+            && l.index is int && l.index >= 0 && l.index < h.lineCount
+            && id == l.payslipId + '_' + string(l.index) && h.updatedAt == request.time
+            && l.group in ['earnings','deductions','separate'] && (l.index != h.get('earningsIndex', 0) || l.group == 'earnings')
+            && l.label is string && l.label.size() <= 80 && l.label.matches('.*\\S.*')
+            && l.amount is int && l.amount >= 0 && l.amount <= 9007199254740991;
+        }
+        function validPoints(t) {
+          return t is map && t.keys().hasOnly(['hiwell','farm'])
+            && t.get('hiwell',0) is int && t.get('hiwell',0) >= 0 && t.get('hiwell',0) <= 9007199254740991
+            && t.get('farm',0) is int && t.get('farm',0) >= 0 && t.get('farm',0) <= 9007199254740991;
+        }
+        function validSlip() {
+          let s = request.resource.data;
+          let earnings = s.get('earningsIndex', 0);
+          return s.keys().hasOnly(['period','paidOn','scheduledOn','statement','taxReferences','cumulativePay','taxYear','recordType','lineCount','earningsIndex','deposit','incomeId','memo','schemaVersion','source','status','createdAt','updatedAt'])
+            && s.recordType == 'slip' && id.matches('[A-Za-z0-9]{20}')
+            && s.period.matches('[0-9]{4}-(0[1-9]|1[0-2])')
+            && (!('cumulativePay' in s) || (s.cumulativePay is int && s.cumulativePay >= 0 && s.cumulativePay <= 9007199254740991))
+            && (!('scheduledOn' in s) || validDay(s.scheduledOn))
+            && ((s.paidOn == null && 'scheduledOn' in s) || (s.paidOn is string && validDay(s.paidOn)))
+            && (!('statement' in s) || (s.statement is map && s.statement.keys().hasOnly(['source','asOf'])
+              && s.statement.source == 'payroll_statement' && (s.statement.asOf == null || validDay(s.statement.asOf))))
+            && validPoints(s.get('taxReferences',{}))
+            && (s.taxYear == null || (s.taxYear is int && s.taxYear >= 1000 && s.taxYear <= 9999))
+            && s.lineCount is int && s.lineCount >= 1 && s.lineCount <= 120
+            && earnings is int && earnings >= 0 && earnings < s.lineCount
+            && getAfter(header(id + '_' + string(earnings))).data.group == 'earnings'
+            && existsAfter(header(id + '_' + string(s.lineCount - 1)))
+            && (s.deposit == null || (s.deposit is int && s.deposit >= 0 && s.deposit <= 9007199254740991))
+            && s.memo is string && s.memo.size() <= 500 && s.schemaVersion == 1 && s.source == 'manual'
+            && s.status == 'confirmed' && s.updatedAt == request.time
+            && (s.incomeId == '' || (s.incomeId.matches('[A-Za-z0-9]{20}')
+              && getAfter(/databases/$(database)/documents/users/$(uid)/payrollLinks/$(s.incomeId)).data.payslipId == id));
+        }
+        function released() {
+          return resource.data.incomeId == '' || !existsAfter(/databases/$(database)/documents/users/$(uid)/payrollLinks/$(resource.data.incomeId));
+        }
+        allow read: if owner(uid);
+        allow create: if owner(uid) && (request.resource.data.recordType == 'line' ? validLine()
+          : (validSlip() && request.resource.data.createdAt == request.time));
+        allow update: if owner(uid) && (resource.data.recordType == 'line' ? validLine()
+          : (validSlip() && request.resource.data.createdAt == resource.data.createdAt
+            && (request.resource.data.incomeId == resource.data.incomeId || released())));
+        allow delete: if owner(uid) && (resource.data.recordType == 'line'
+          ? (!existsAfter(header(resource.data.payslipId)) || resource.data.index >= getAfter(header(resource.data.payslipId)).data.lineCount)
+          : released());
+      }
+      match /payrollLinks/{incomeId} {
+        function slip(id) {
+          return /databases/$(database)/documents/users/$(uid)/payslips/$(id);
+        }
+        allow read: if owner(uid);
+        allow create: if owner(uid) && request.resource.data.keys().hasOnly(['payslipId'])
+          && request.resource.data.payslipId.matches('[A-Za-z0-9]{20}')
+          && getAfter(slip(request.resource.data.payslipId)).data.incomeId == incomeId
+          && getAfter(/databases/$(database)/documents/users/$(uid)/transactions/$(incomeId)).data.kind == 'income';
+        allow delete: if owner(uid) && (!existsAfter(slip(resource.data.payslipId))
+          || getAfter(slip(resource.data.payslipId)).data.incomeId != incomeId);
+      }
+      match /transactions/{id} {
+        function validLink(field) {
+          let link = request.resource.data[field];
+          let path = /databases/$(database)/documents/users/$(uid)/balances/$(link);
+          return link == '' || (link.matches('[A-Za-z0-9]{20}') &&
+            ((request.method == 'update' && resource.data[field] == link)
+             || (get(path).data.scope in ['account','holding'] && !('archivedAt' in get(path).data))));
+        }
+        function validTransaction() {
+          let t = request.resource.data;
+          return t.keys().hasOnly(['schemaVersion','kind','day','amount','title','category','memo','accountId','destinationId','source','status','createdAt','updatedAt'])
+            && t.schemaVersion == 1 && t.source == 'manual' && t.status == 'actual'
+            && t.updatedAt == request.time && validDay(t.day)
+            && t.amount is int && t.amount > 0 && t.amount <= 9007199254740991
+            && t.title is string && t.title.size() <= 100 && t.title.matches('.*\\S.*')
+            && t.memo is string && t.memo.size() <= 500
+            && ((t.kind == 'income' && t.category in ['급여','성과급','이자','배당','기타 수입'])
+              || (t.kind == 'expense' && t.category in ['생활비','주거비','식비','교통비','여가비','기타 지출'])
+              || (t.kind == 'transfer' && t.category in ['계좌 간 이체','저축','투자계좌 이체','자산 매수','자산 매도']))
+            && (t.destinationId == '' || (t.kind == 'transfer' && t.destinationId != t.accountId))
+            && validLink('accountId') && validLink('destinationId');
+        }
+        allow read, delete: if owner(uid);
+        allow create: if owner(uid) && validTransaction() && request.resource.data.createdAt == request.time;
+        allow update: if owner(uid) && validTransaction() && request.resource.data.createdAt == resource.data.createdAt;
+      }
+      match /balances/{id} {
+        function matchesPoint(b) {
+          let p = getAfter(/databases/$(database)/documents/users/$(uid)/valuations/$(id + '_' + b.asOf)).data;
+          return p.amount == b.amount && p.scope == b.scope && p.parentId == b.parentId;
+        }
+        allow read: if owner(uid);
+        allow create: if owner(uid) && validBalance(uid, id) && request.resource.data.createdAt == request.time;
+        allow update: if owner(uid) && !('archivedAt' in resource.data) &&
+          ((validBalance(uid, id) && request.resource.data.createdAt == resource.data.createdAt
+            && request.resource.data.asOf >= resource.data.asOf && matchesPoint(request.resource.data)
+            && (request.resource.data.asOf == resource.data.asOf || matchesPoint(resource.data)))
+          || (request.resource.data.diff(resource.data).affectedKeys().hasOnly(['archivedAt','updatedAt'])
+            && request.resource.data.archivedAt == request.time && request.resource.data.updatedAt == request.time
+            && matchesPoint(resource.data)));
+      }
+      match /valuations/{key} {
+        function validItem(v) {
+          let path = /databases/$(database)/documents/users/$(uid)/balances/$(v.balanceId);
+          let item = getAfter(path).data;
+          // An archived balance cannot be reopened. Only consult the pre-image
+          // when a legacy observation and its archive are written together.
+          return (!('archivedAt' in item) || (item.archivedAt == request.time && !('archivedAt' in get(path).data)))
+            && (v.asOf < item.asOf || (v.asOf == item.asOf && v.amount == item.amount
+              && v.scope == item.scope && v.parentId == item.parentId));
+        }
+        function validPoint() {
+          let v = request.resource.data;
+          return v.keys().hasOnly(['balanceId','asOf','amount','scope','parentId','source','createdAt','updatedAt','figures'])
+            && (!('figures' in v) || (v.scope != 'debt' && validFigures(v.figures)))
+            && key == v.balanceId + '_' + v.asOf && validDay(v.asOf)
+            && v.balanceId.matches('[^/]+') && v.amount is int && v.amount >= 0 && v.amount <= 9007199254740991
+            && v.scope in ['debt','account','holding'] && v.source == 'manual'
+            && (v.parentId == '' || (v.scope == 'holding' && v.parentId != v.balanceId && v.parentId.matches('[A-Za-z0-9]{20}')))
+            && v.updatedAt == request.time && validItem(v);
+        }
+        allow read: if owner(uid);
+        allow create: if owner(uid) && validPoint() && request.resource.data.createdAt == request.time;
+        allow update: if owner(uid) && validPoint() && request.resource.data.createdAt == resource.data.createdAt;
+      }
+      match /financeSettings/salaryRevision {
+        allow read: if owner(uid);
+        allow create, update: if owner(uid) && request.resource.data.keys().hasOnly(['updatedAt'])
+          && request.resource.data.updatedAt == request.time;
+      }
+      match /salaryContracts/{start} {
+        function marked() {
+          return getAfter(/databases/$(database)/documents/users/$(uid)/financeSettings/salaryRevision).data.updatedAt == request.time;
+        }
+        function salaryLine(l) {
+          return l is map && l.keys().hasOnly(['label','amount','unit'])
+            && assetLabel(l.label) && l.unit in ['월','연']
+            && l.amount is int && l.amount >= 0 && l.amount <= 9007199254740991;
+        }
+        function validContract(c) {
+          let lines = c.get('components', []);
+          return c.keys().hasOnly(['startOn','endOn','annualGross','source','memo','components','createdAt','updatedAt'])
+            && c.startOn == start && validDay(start)
+            && (!('endOn' in c) || (validDay(c.endOn) && c.endOn >= start))
+            && c.annualGross is int && c.annualGross > 0 && c.annualGross <= 9007199254740991
+            && (!('source' in c) || c.source in ['근로계약서','연봉 통지서','기타'])
+            && (!('memo' in c) || (c.memo is string && c.memo.size() <= 500))
+            && c.updatedAt == request.time && lines is list && lines.size() <= 8
+            && (lines.size()<=0 || salaryLine(lines[0])) && (lines.size()<=1 || salaryLine(lines[1])) && (lines.size()<=2 || salaryLine(lines[2])) && (lines.size()<=3 || salaryLine(lines[3]))
+            && (lines.size()<=4 || salaryLine(lines[4])) && (lines.size()<=5 || salaryLine(lines[5])) && (lines.size()<=6 || salaryLine(lines[6])) && (lines.size()<=7 || salaryLine(lines[7]));
+        }
+        allow read: if owner(uid);
+        allow create: if owner(uid) && marked() && validContract(request.resource.data) && request.resource.data.createdAt == request.time;
+        allow update: if owner(uid) && marked() && validContract(request.resource.data) && request.resource.data.createdAt == resource.data.createdAt;
+        allow delete: if owner(uid) && marked();
+      }
+      match /financeSettings/debt {
+        allow read: if owner(uid);
+        allow create, update: if owner(uid) && request.resource.data.keys().hasOnly(['none','updatedAt'])
+          && request.resource.data.none is bool && request.resource.data.updatedAt == request.time;
+      }
+    }
+  }
+}

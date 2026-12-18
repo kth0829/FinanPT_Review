@@ -1,0 +1,31 @@
+# Dependencies and build output
+/node_modules/
+/.next/
+/out/
+/coverage/
+*.tsbuildinfo
+/next-env.d.ts
+
+# Local credentials and financial records
+.env*
+!.env.example
+*.pem
+*.key
+*service-account*.json
+*firebase-adminsdk*.json
+/private/
+/지침/
+FinanPT_HANDOFF.md
+FinanPT_project_handoff.md
+
+# Local logs
+npm-debug.log*
+*-debug.log*
+/.firebase/
+/.tools/
+FinanPT_Financial_Snapshot_*.md
+FinanPT_Review_*.md
+FinanPT_AI_Brief_*.md
+FinanPT_Import_*.md
+!/public/FinanPT_Import_v1.md
+!/FinanPT_Import_Schema.md

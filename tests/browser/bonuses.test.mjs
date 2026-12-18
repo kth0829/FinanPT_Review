@@ -1,0 +1,101 @@
+import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
+import test from "node:test";
+import { chromium } from "playwright";
+
+test("4K bonus schedule, receipt, year filter and deletion preserve the income entry", async () => {
+  const origin = "http://127.0.0.1";
+  const auth = (action,body) => fetch(origin+":19099/identitytoolkit.googleapis.com/v1/accounts:"+action+"?key=demo-key",
+    {method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)});
+  const email=randomUUID()+"@example.invalid", password=randomUUID();
+  const account=await auth("signUp",{email,password,returnSecureToken:true});
+  assert.equal(account.status,200);
+  const {idToken,localId}=await account.json();
+  let browser;
+  try {
+    browser=await chromium.launch({channel:process.platform==="win32"?"msedge":"chromium"});
+    const page=await browser.newPage({viewport:{width:3840,height:2160}});
+    page.setDefaultTimeout(12000);
+    page.on("dialog",d=>d.accept());
+    const btn=name=>page.getByRole("button",{name,exact:true});
+    const dialog=page.getByRole("dialog");
+    const field=name=>dialog.getByLabel(name,{exact:true});
+    const today=new Intl.DateTimeFormat("sv-SE",{timeZone:"Asia/Seoul",year:"numeric",month:"2-digit",day:"2-digit"}).format(new Date());
+    const year=Number(today.slice(0,4)), next=year+1+"-04-03", label=year-1+"년 PI";
+    await page.goto(origin+":13000/login");
+    await page.getByLabel("이메일").fill(email);
+    await page.getByLabel("비밀번호").fill(password);
+    await btn("로그인").click();
+    await btn("거래 관리").click();
+    await btn("거래 등록").click();
+    await field("거래 유형").selectOption("income");
+    await field("카테고리").selectOption("성과급");
+    await field("거래명").fill("가상 성과 입금");
+    await field("거래일").fill(today);
+    await field("금액 (원)").fill("37");
+    await btn("확인 후 저장").click();
+    await dialog.getByText("가상 성과 입금",{exact:true}).waitFor();
+    await btn("닫기").click();
+    await btn("PS · PI").click();
+    await btn("성과급 등록").click();
+    await field("성과급 유형").selectOption("PI");
+    await field("실적 귀속연도").fill(String(year-1));
+    await field("예상 세전 총액 (원)").fill("46");
+    await field("확정 세전 총액 (원)").fill("41");
+    await field("성과급 상태").selectOption("확정");
+    await btn("지급 회차 추가").click();
+    await field("회차 지급 형태").selectOption("이연 현금");
+    await field("회차 예정일").fill(next);
+    await field("회차 예정액 (원)").fill("41");
+    await btn("성과급 저장").click();
+    const record=dialog.locator("article").filter({hasText:label});
+    await record.waitFor();
+    await dialog.locator(".bonus-future").getByText("41원",{exact:true}).waitFor();
+    await record.getByRole("button",{name:"수정"}).click();
+    await field("회차 상태").selectOption("지급");
+    await field("실제 지급일").fill(today);
+    await field("실제 세전 지급액 (원)").fill("41");
+    await field("실제 수령액 (원)").fill("37");
+    await field("확인 원천징수액 (원)").fill("4");
+    await field("연결 수입 거래").selectOption({index:1});
+    await field("성과급 상태").selectOption("지급 완료");
+    await btn("성과급 저장").click();
+    await record.getByText("지급 완료",{exact:true}).waitFor();
+    await field("조회 기준").selectOption("paid");
+    await field("조회 연도").fill(String(year-1));
+    await record.waitFor({state:"detached"});
+    await field("조회 연도").fill(String(year));
+    await record.waitFor();
+    await record.locator("summary").click();
+    await record.getByText(/연결 거래 가상 성과 입금/).waitFor();
+    assert.match(await dialog.locator(".bonus-future").innerText(),/일정이 없습니다/);
+    await record.getByRole("button",{name:"삭제"}).click();
+    await record.waitFor({state:"detached"});
+    await btn("닫기").click();
+    assert.deepEqual(await page.locator(".metrics strong").allTextContents(),["37원","0원","37원"]);
+    assert.equal(await page.locator(".asset .amount").innerText(),"— 원");
+    await btn("거래 관리").click();
+    await dialog.getByText("가상 성과 입금",{exact:true}).waitFor();
+    await btn("삭제").click();
+    await dialog.getByText("등록된 거래가 없습니다.").waitFor();
+  } finally {
+    await browser?.close();
+    const api=origin+":18080/v1/projects/demo-finanpt-test/databases/(default)/documents";
+    const headers={Authorization:"Bearer "+idToken,"Content-Type":"application/json"};
+    const root=api+"/users/"+localId;
+    const list=async path=>{
+      const res=await fetch(path,{headers});
+      assert.equal(res.status,200);
+      return (await res.json()).documents ?? [];
+    };
+    const docs=await list(root+"/bonuses");
+    const children=[];
+    for (const b of docs) children.push(...await list(root+"/bonuses/"+b.name.split("/").at(-1)+"/payments"));
+    const fixtures=[...children,...docs,...await list(root+"/transactions")];
+    if(fixtures.length) {
+      const res=await fetch(api+":commit",{method:"POST",headers,body:JSON.stringify({writes:fixtures.map(d=>({delete:d.name}))})});
+      assert.equal(res.status,200);
+    }
+    assert.equal((await auth("delete",{idToken})).status,200);
+  }
+});

@@ -1,0 +1,56 @@
+{
+  "name": "finanpt",
+  "version": "1.1.5",
+  "private": true,
+  "engines": {
+    "node": "^24.12.0 || >=26.0.0"
+  },
+  "scripts": {
+    "dev": "next dev",
+    "build": "next build",
+    "start": "next start",
+    "lint": "eslint .",
+    "schema:import": "node scripts/import-schema.mjs",
+    "test:auth": "node scripts/test-suite.mjs browser auth",
+    "test:balances": "node scripts/test-suite.mjs browser balances",
+    "test:transactions": "node scripts/test-suite.mjs browser transactions",
+    "test:payroll": "node scripts/test-suite.mjs browser payroll",
+    "test:bonuses": "node scripts/test-suite.mjs browser bonuses",
+    "test:password-reset": "node scripts/test-suite.mjs browser password-reset",
+    "emulators:sync-rules": "node scripts/sync-firestore-rules.mjs",
+    "emulators": "node scripts/firebase-local.mjs persistent",
+    "test:rules": "node scripts/firebase-local.mjs test-exec",
+    "emulators:stop": "node scripts/firebase-local.mjs stop",
+    "emulators:backup": "node scripts/firebase-local.mjs backup",
+    "dev:test": "node scripts/test-dev.mjs",
+    "emulators:test": "node scripts/firebase-local.mjs test-start",
+    "test:browser": "node scripts/test-suite.mjs browser",
+    "emulators:restore": "node scripts/firebase-local.mjs restore",
+    "test:firebase": "node scripts/test-suite.mjs firebase"
+  },
+  "dependencies": {
+    "@google/genai": "^3.6.1",
+    "firebase": "^13.4.0",
+    "lucide-react": "^1.77.0",
+    "next": "^16.0.0",
+    "react": "^19.2.0",
+    "react-dom": "^19.2.0",
+    "recharts": "^3.11.0",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@firebase/rules-unit-testing": "^6.0.0",
+    "@tailwindcss/postcss": "^4.0.0",
+    "@types/node": "^24.0.0",
+    "@types/react": "^19.0.0",
+    "@types/react-dom": "^19.0.0",
+    "eslint": "^9.0.0",
+    "eslint-config-next": "^16.0.0",
+    "firebase-tools": "^15.34.0",
+    "playwright": "^1.65.1",
+    "postcss": "^8.0.0",
+    "tailwindcss": "^4.0.0",
+    "typescript": "^5.9.0",
+    "vitest": "^5.1.1"
+  }
+}

@@ -1,0 +1,132 @@
+/* The scrollport must be a real flex box child, not a fieldset's anonymous content box. */
+.import-dialog:has(.asset-workspace .draft-scroll) { height:94dvh; }
+.import-dialog .draft-workspace.asset-workspace { flex:1 1 0; min-height:0; }
+.import-dialog .asset-workspace .draft-scroll {
+  flex:1 1 0; min-height:0; overflow:auto; overscroll-behavior:contain;
+  scrollbar-gutter:stable; scroll-padding-block:3em 1em;
+}
+.import-dialog .asset-workspace .draft-actions { flex:0 0 auto; }
+.import-dialog:has(.asset-workspace) > p { flex:none; overflow-wrap:anywhere; }
+.import-dialog .asset-workspace .asset-day {
+  display:flex; align-items:center; flex-wrap:wrap; flex:none; margin:0 1.35em .45em; justify-content:flex-start; gap:.5em 1.2em; font-size:.93em;
+}
+.import-dialog .asset-workspace .asset-day label { margin:0; }
+.asset-workspace .asset-output td:nth-child(n+3):not(:last-child) { text-align:right; font-variant-numeric:tabular-nums; }
+.asset-workspace .asset-notes {
+  border:1px solid #f1d8ad; background:#fffaef; border-radius:.55em;
+  margin:.35em 0; padding:.45em .85em; color:#73460d; font-size:.93em; overflow-wrap:anywhere;
+}
+.asset-workspace .asset-notes summary { font-weight:650; cursor:pointer; }
+.asset-workspace .asset-notes summary::after { content:" · 펼쳐서 확인"; font-weight:400; }
+.asset-workspace .asset-notes[open] summary::after { content:" · 접기"; }
+.import-dialog .asset-workspace .asset-notes p { margin:.45em 0; font-size:1em; }
+.asset-workspace .asset-full-name { overflow-wrap:anywhere; padding:.2em .65em; }
+.import-dialog:has(.asset-workspace) > fieldset:has(select) { flex-flow:row wrap; align-items:center; }
+.import-dialog .asset-workspace .draft-scroll > section { padding:0; border:0; margin:.6em 0; }
+.import-dialog .asset-workspace .draft-scroll > p { margin:.35em 0; }
+.import-dialog .asset-workspace .draft-scroll > label { margin:.6em 0; }
+
+.import-dialog .asset-workspace .asset-day label { display:flex; align-items:center; white-space:nowrap; }
+
+.asset-workspace .draft-scroll p,.asset-day span { font-size:.88em; color:#466359; }
+
+.asset-grid,.asset-output { width:100%; min-width:0; font-size:.93em; table-layout:fixed; border-collapse:collapse; }
+.asset-grid :is(th,td), .asset-output :is(th,td) { border-bottom:1px solid var(--draft-border); padding:.32em .38em; text-align:left; overflow-wrap:anywhere; }
+.asset-grid th,.asset-output thead th { background:#e9f6f1; color:#315649; white-space:nowrap; padding-block:.48em; }
+/* Give the product name the remaining width after fitting the fixed controls. */
+.asset-grid { min-width:60rem; }
+.asset-products { min-width:62rem; }
+.asset-grid th:first-child { width:5em; }
+.asset-grid th:nth-child(2) { width:14%; }
+.asset-grid th:nth-child(4) { width:9em; }
+.asset-grid th:nth-child(5) { width:6.9em; }
+.asset-grid th:nth-child(6),.asset-products th:nth-child(7) { text-align:right; width:10em; }
+.asset-grid th:nth-last-child(3) { width:13%; }
+.asset-grid th:nth-last-child(2) { width:12%; }
+.asset-grid th:last-child { width:5em; }
+.import-dialog .asset-grid select { text-overflow:ellipsis; }
+.import-dialog .asset-grid .draft-money { text-align:right; font-variant-numeric:tabular-nums; }
+@container (min-width:64rem) {
+  .asset-workspace .ledger-table-wrap { overflow:visible; }
+  .asset-workspace :is(.asset-grid,.asset-output) thead { position:sticky; top:0; background:#e9f6f1; z-index:1; }
+}
+.asset-grid td:first-child:not([colspan]),.asset-grid td:last-child:not([colspan]) { text-align:center; }
+.import-dialog .asset-grid button { font-size:.88em; padding:.24em .48em; }
+.asset-workspace .asset-grid .draft-facts { grid-template-columns:repeat(auto-fit,minmax(13em,1fr)); background:#f7fbfa; padding:.65em; }
+.asset-grid .asset-skip { background:#f5f6f6; opacity:.75; }
+
+.asset-output strong,.asset-output small { display:block; }
+.asset-output small { color:#47645a; font-weight:400; }
+.asset-output th:last-child { width:36%; }
+.asset-output th:nth-child(n+3):not(:last-child) { text-align:right; }
+.asset-workspace .asset-output { margin-bottom:.75em; }
+
+.import-dialog .asset-grid .asset-select { display:flex; align-items:center; justify-content:center; gap:.4em; margin:0; font-variant-numeric:tabular-nums; }
+.asset-grid .asset-select span,.asset-grid small { color:#47645a; font-size:.85em; }
+
+.import-dialog .asset-workspace .draft-scroll { container-type:inline-size; }
+.import-dialog .asset-tools-panel { flex:none; font-size:.95em; }
+.import-dialog .asset-workspace .asset-day input { width:auto; }
+.import-dialog .asset-workspace .asset-day button { margin-inline-start:0; }
+.import-dialog .asset-workspace .asset-day button[aria-expanded] { margin-inline-start:auto; }
+.asset-overlap { background:#fff5eb; border-left:.25em solid #b25a22; padding:.45em .75em; margin-bottom:.65em; }
+.asset-issues,.asset-batch > div,.asset-summary {
+  display:flex; align-items:center; flex-wrap:wrap; gap:.45em .65em;
+  padding:.35em 1.45em; color:#086659; font-size:.9em;
+}
+.asset-summary { background:#edf8f4; margin:.25em 0 .75em; padding:.55em .7em; justify-content:space-between; }
+.import-dialog .asset-day button[aria-expanded=true] { background:var(--draft-mint); color:white; }
+.asset-batch { background:#edf8f4; border-block:1px solid var(--draft-border); padding-block:.18em; }
+.import-dialog .asset-batch label { display:flex; gap:.65em; align-items:center; margin:0; white-space:nowrap; }
+.import-dialog .asset-workspace .asset-batch select { width:auto; max-width:15em; }
+.asset-batch-close { margin-inline-start:auto; }
+.asset-batch .asset-error { display:block; margin:.25em 1.45em; }
+.import-dialog .asset-batch button:disabled { cursor:not-allowed; }
+.import-dialog .asset-batch button:enabled { background:white; }
+.import-dialog .asset-checks select { width:auto; max-width:13em; }
+.import-dialog .asset-batch button,.import-dialog .asset-issues button { padding:.22em .6em; }
+.import-dialog .asset-issues button { color:#9b361d; border-color:#edc6b3; background:#fff5ed; }
+.import-dialog .asset-workspace .asset-error { color:#a83b1a; font-size:.88em; }
+.asset-workspace .asset-invalid { background:#fff9f2; }
+.import-dialog .asset-workspace .asset-issue :is(input,select),
+.import-dialog .asset-workspace [aria-invalid=true] { border-color:#c75e34; background:#fff6f1; }
+.asset-issue :focus,.asset-checks tr:focus { outline:2px solid #c75e34; }
+.asset-grid:has(input[aria-label$="일괄 선택"]) th:first-child { width:7.2em; }
+.import-dialog .asset-select input[type=checkbox] { width:1em; height:1em; flex:none; accent-color:#117463; }
+.import-dialog .asset-select input[type=checkbox]+input { accent-color:#825414; margin-inline-start:.35em; }
+.import-dialog .asset-checks h3 button { font-size:.8em; padding:.16em .5em; margin-left:.5em; }
+.asset-checks table { width:100%; font-size:.88em; font-variant-numeric:tabular-nums; }
+.asset-checks :is(th,td) { padding:.2em .55em; text-align:right; border-bottom:1px solid var(--draft-border); }
+.asset-checks th:first-child { text-align:left; overflow-wrap:anywhere; }
+.asset-checks thead { background:#edf7f3; }
+.asset-checks select { font-size:.95em; }
+@container (max-width:95rem) {
+  .asset-workspace .asset-grid { font-size:clamp(13px,1.08cqw,16px); }
+  .asset-grid :is(th,td) { padding:.25em; }
+  .asset-grid th:nth-child(2) { width:12%; }
+  .asset-grid th:nth-last-child(2) { width:12%; }
+  .asset-grid th:nth-child(6),.asset-products th:nth-child(7) { width:9.2em; }
+  .import-dialog .asset-grid :is(input:not([type=checkbox]),select) { padding-inline:.23em; }
+}
+@container (max-width:75rem) {
+  .asset-grid th:nth-child(4) { width:8.7em; }
+  .asset-grid th:nth-child(5) { width:6.3em; }
+  .asset-grid th:last-child { width:4.3em; }
+  .asset-grid th:nth-last-child(3) { width:12%; }
+}
+@media(max-height:750px), (max-width:850px) {
+  .import-dialog .asset-tools-panel { font-size:.84em; }
+  .import-dialog .asset-workspace .asset-day span { display:none; }
+}
+
+.debt-workspace .debt-grid th:nth-child(2) { width:16%; }
+.debt-workspace .debt-grid th:nth-child(4) { width:9em; }
+.debt-workspace .debt-grid th:nth-child(5) { text-align:right; width:13em; }
+.debt-workspace .debt-grid th:nth-child(6) { text-align:left; width:24%; }
+.debt-workspace .debt-grid { min-width:49rem; }
+.import-dialog .debt-workspace .asset-day button:last-child { margin-inline-start:auto; }
+.debt-workspace details { margin-block:.65em; }
+.debt-workspace summary { cursor:pointer; }
+.debt-workspace .asset-checks { margin-block:1em; }
+.debt-workspace .asset-checks table { width:100%; }
+.debt-workspace .asset-checks tbody :is(td,th) { font-variant-numeric:tabular-nums; }
